@@ -5,60 +5,57 @@
 ## Overview
 This project investigates the feasibility of reconstructing **joint angle motion** (Inverse Kinematics) solely from **endpoint trajectories** recorded from a human arm.
 
-The pipeline takes raw video input of hand/arm motion (here, extraction of 3D endpoint positions using computer vision is used to generate an endpoint dataset), and "regresses" these trajectories onto a constrained 4-DOF physical model (simulated in MuJoCo).
+The pipeline uses **computer vision (MediaPipe)** as a convenient **proxy** to generate a 3D endpoint dataset from a video. This dataset is then "regressed" onto a constrained **4-DOF physical arm model** simulated in **MuJoCo**.
 
-### Visual Demo
-<div align="center">
-  <table>
-    <tr>
-      <td align="center"><b>Input Video (Endpoint)</b></td>
-      <td align="center"><b>Reconstructed Motion (Simulation)</b></td>
-    </tr>
-    <tr>
-      <td align="center"><img src="input_demo.gif" width="100%"></td>
-      <td align="center"><img src="arm_motion_sync.gif" width="100%"></td>
-    </tr>
-  </table>
-</div>
+The core objective is to demonstrate that a physics-based simulation can successfully **infer** the internal joint angles (shoulder rotation and elbow flexion) using **only** the trajectory of the wrist endpoint.
+
+### Visual Demonstration: Input vs. Reconstruction
+*These visualizations are for motion comparison; synchronization issues noted below are present.*
+
+| Input Video (Endpoint Trajectories) | Reconstructed Motion (Inferred Joint Angles) |
+| :---: | :---: |
+| <img src="input_demo.gif" width="100%"> | <img src="arm_motion_sync.gif" width="100%"> |
 
 ## Pipeline Architecture
 
 The simulation pipeline consists of three main stages:
 
-1.  **Motion Capture (Endpoint Extraction):**
+1.  **Motion Capture (Trajectory Generation):**
     * **Input:** Raw video footage (e.g., `IMG_596...`).
-    * **Tooling:** [MediaPipe Pose](https://developers.google.com/mediapipe/solutions/vision/pose) is used to detect anatomical landmarks frame-by-frame.
-    * **Data:** Extracts 3D coordinates for the `RIGHT_SHOULDER` (reference for coordinate system) and `RIGHT_WRIST`.
-    * **Output:** A time-series DataFrame of endpoint trajectory.
+    * **Tooling:** [MediaPipe Pose](https://developers.google.com/mediapipe/solutions/vision/pose) is used for **rapid 3D coordinate estimation**—serving as a **shortcut for high-fidelity motion tracking data**.
+    * **Data:** Extracts 3D coordinates for the **`RIGHT_WRIST`** (the target endpoint) and the **`RIGHT_SHOULDER`** (necessary to establish the coordinate system's origin).
+    * **Output:** A time-series DataFrame of the wrist trajectory, expressed relative to the shoulder.
 
 2.  **Physical Simulation Setup:**
     * **Engine:** [MuJoCo](https://mujoco.org/) (Multi-Joint dynamics with Contact).
-    * **Model:**
-        * **Shoulder:** 3 DoF (Ball joint equivalent).
-        * **Elbow:** 1 DoF (Hinge joint).
-    * **Constraints:** The model enforces physical limits to ensure reconstructed poses are biomechanically plausible.
+    * **Model:** A simplified **4-DOF** arm model: 3 DoF for the shoulder and 1 DoF for the elbow.
+    * **Constraints:** The model enforces physical limits, ensuring the reconstructed poses are biomechanically possible.
 
-3.  **Kinematic Reconstruction (Regression):**
-    * The system uses an optimization approach to solving the Inverse Kinematics (IK) problem.
-    * It minimizes the error between the *observed* endpoint (from video) and the *simulated* endpoint (from the MuJoCo model) to solve for the necessary joint angles.
+3.  **Kinematic Reconstruction (The Inverse Problem):**
+    * The system uses an optimization approach to solve the Inverse Kinematics (IK) problem.
+    * **Target:** The solver minimizes the error *only* between the simulated hand endpoint and the recorded hand trajectory.
+    * **Inference:** The 4-DOF joint angles are determined based on the physical model's calculated effort to match the hand's motion. MuJoCo's solver handles this **redundant problem** efficiently.
 
-## Outcomes
+## Outcomes and Feasibility
 
-* **Feasibility Confirmed:** The results clearly demonstrate that a 4-DOF kinematic chain can be accurately reconstructed using only sparse endpoint data (spatial motion of the wrist[endpoint]) and a reference (spatial location of the shoulder joint).
-* **Physics-Informed Solves:** Unlike pure geometric IK, using a MuJoCo simulation ensures that the resulting joint angles respect the kinematic constraints of the arm model.
+* **Feasibility Confirmed:** This repository successfully demonstrates that reconstructing the internal joint motion of a 4-DOF system is possible using only the trajectory of the main endpoint (the wrist), provided a reference (shoulder) is available.
+* **Rapid Prototyping:** Using MediaPipe provides a fast, accessible method to generate the necessary endpoint trajectory data, validating the core IK reconstruction logic without relying on external motion capture systems.
 
 ## Limitations
 
-This codebase is currently a **rough draft** intended to prove feasibility. Users should be aware of the following significant limitations:
+This codebase is currently a **rough draft** intended to prove feasibility quickly. Users should be aware of the following significant limitations:
 
-### 1. Time Synchronization & Frame Rate Matching
-* **The Problem:** The video records at a variable or specific frame rate (e.g., ~30 or 60 fps), while the simulation typically runs at a fixed, higher physics timestep.
-* **Current State:** The alignment between video timestamps and simulation time is currently approximate.
-* **Impact:** This results in "jitter" or drift in the reconstructed motion, as the solver may try to match a pose to a slightly incorrect time moment.
+### 1. Time Synchronization & Visual Placement
+* **The Problem:** The video frame rate and the MuJoCo physics timestep are not synchronized precisely, leading to visible temporal errors in the comparison.
+* **Current State:** The side-by-side video placement is used for a general visual comparison of motion paths, **not** a frame-accurate evaluation.
+* **Future Work:** A robust interpolation and time-matching filter is required to achieve accurate synchronization.
 
-### 2. Resampling Pipeline
-* **The Problem:** Direct mapping of video frames to simulation steps is insufficient.
-* **Status:** The current script performs basic matching but lacks a sophisticated resampling filter, leading to potential noise in the velocity/acceleration derivatives.
+### 2. Data Source Proxy
+* **The Problem:** The endpoint trajectories are derived from computer vision (MediaPipe) and contain inherent noise and occasional landmark drift.
+* **Impact:** While successful in demonstrating feasibility, the ultimate accuracy of the reconstructed joint angles is limited by the quality of the input data.
+
+### 3. Resampling Pipeline
+* **Status:** The current script performs basic frame matching but lacks a sophisticated resampling filter to properly condition the input data for the physics solver, potentially introducing noise in the calculated joint velocities and accelerations.
 
 ## Installation
 
